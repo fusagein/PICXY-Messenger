@@ -407,7 +407,7 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(androidx.compose.ui.graphics.Color(0x99000000))
+                    .background(PicxyColors.PureBlack.copy(alpha = 0.6f))
                     .clickable { confirmDelete = null },
                 contentAlignment = Alignment.Center
             ) {
