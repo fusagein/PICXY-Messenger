@@ -11,7 +11,7 @@ class MessengerLogicTest {
         SmsMsg(addr, body, date, outgoing)
 
     @Test
-    fun normalizeAddress_keepsLastNineDigitsOnly() {
+    fun normalizeAddress_keepsLastTenDigits() {
         assertEquals("9123456789", MessengerLogic.normalizeAddress("+98 912 345 6789"))
         assertEquals("9123456789", MessengerLogic.normalizeAddress("(912) 345-6789"))
         assertEquals("", MessengerLogic.normalizeAddress("abc"))

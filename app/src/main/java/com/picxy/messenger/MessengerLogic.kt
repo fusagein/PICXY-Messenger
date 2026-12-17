@@ -5,9 +5,12 @@ package com.picxy.messenger
  */
 object MessengerLogic {
 
-    /** Normalize any address to its last-9-digit core for grouping across formats. */
+    /**
+     * Normalize any address to its last-10-digit core so +98-prefixed and
+     * 0-prefixed formats of the same number group together.
+     */
     fun normalizeAddress(addr: String): String =
-        addr.filter { it.isDigit() }.takeLast(9)
+        addr.filter { it.isDigit() }.takeLast(10)
 
     /**
      * Group a flat message list into conversations (latest-first), each with the
