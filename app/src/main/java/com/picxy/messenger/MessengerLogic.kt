@@ -1,0 +1,35 @@
+package com.picxy.messenger
+
+/**
+ * Pure SMS grouping & address logic — no Android dependencies (unit-testable on JVM).
+ */
+object MessengerLogic {
+
+    /** Normalize any address to its last-9-digit core for grouping across formats. */
+    fun normalizeAddress(addr: String): String =
+        addr.filter { it.isDigit() }.takeLast(9)
+
+    /**
+     * Group a flat message list into conversations (latest-first), each with the
+     * newest snippet and a message count. Empty/blank addresses are dropped.
+     */
+    fun groupConversations(messages: List<SmsMsg>): List<Conversation> {
+        val grouped = LinkedHashMap<String, MutableList<SmsMsg>>()
+        for (m in messages) {
+            val key = normalizeAddress(m.address)
+            if (key.isEmpty()) continue
+            grouped.getOrPut(key) { mutableListOf() }.add(m)
+        }
+        return grouped.values.map { list ->
+            val latest = list.maxByOrNull { it.date }!!
+            Conversation(latest.address, latest.body, latest.date, list.size)
+        }.sortedByDescending { it.date }
+    }
+
+    /** Thread filter: does a stored message belong to the open address? */
+    fun belongsToThread(messageAddress: String, threadAddress: String): Boolean {
+        val a = normalizeAddress(messageAddress)
+        val b = normalizeAddress(threadAddress)
+        return a.isNotEmpty() && a == b
+    }
+}

@@ -1,9 +1,11 @@
 package com.picxy.messenger
 
 import android.Manifest
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Telephony
@@ -64,8 +66,6 @@ import java.util.Locale
 data class SmsMsg(val address: String, val body: String, val date: Long, val outgoing: Boolean)
 data class Conversation(val address: String, val snippet: String, val date: Long, val count: Int)
 
-private fun normalize(addr: String): String = addr.filter { it.isDigit() }.takeLast(9)
-
 private fun hasPerm(context: Context, p: String) =
     ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
 
@@ -96,7 +96,7 @@ private fun loadMessages(context: Context): List<SmsMsg> {
 }
 
 private fun contactName(context: Context, address: String): String? {
-    val n = normalize(address)
+    val n = MessengerLogic.normalizeAddress(address)
     if (n.length < 4) return null
     context.contentResolver.query(
         ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -109,24 +109,56 @@ private fun contactName(context: Context, address: String): String? {
 }
 
 class MainActivity : ComponentActivity() {
+
+    internal val pendingThread = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        pendingThread.value = intent.getStringExtra(EXTRA_THREAD_ADDR)
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (nm.getNotificationChannel(SmsReceiver.CHANNEL_ID) == null) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(
+                    SmsReceiver.CHANNEL_ID,
+                    "Incoming messages",
+                    android.app.NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+        val mainActivity = this
         setContent {
             PicxyMessengerTheme {
-                MessengerApp()
+                MessengerApp(activity = mainActivity)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingThread.value = intent.getStringExtra(EXTRA_THREAD_ADDR)
+    }
+
+    companion object {
+        const val EXTRA_THREAD_ADDR = "thread_addr"
     }
 }
 
 @Composable
-fun MessengerApp() {
+fun MessengerApp(activity: MainActivity) {
     val context = LocalContext.current
-    var openAddr by remember { mutableStateOf<String?>(null) }
+    var openAddr by remember { mutableStateOf(activity.intent?.getStringExtra(MainActivity.EXTRA_THREAD_ADDR)) }
+    val pending = activity.pendingThread.value
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            openAddr = pending
+            activity.pendingThread.value = null
+        }
+    }
     var showNew by remember { mutableStateOf(false) }
     var granted by remember {
         mutableStateOf(
@@ -135,12 +167,25 @@ fun MessengerApp() {
                 hasPerm(context, Manifest.permission.READ_CONTACTS)
         )
     }
+    fun corePerms(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(
+                Manifest.permission.READ_SMS,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS)
+        }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        granted = res.values.all { it }
+        granted = res[Manifest.permission.READ_SMS] == true &&
+            res[Manifest.permission.SEND_SMS] == true &&
+            res[Manifest.permission.READ_CONTACTS] == true
     }
     LaunchedEffect(Unit) {
         if (!granted) {
-            permLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
+            permLauncher.launch(corePerms())
         }
     }
 
@@ -166,7 +211,7 @@ fun MessengerApp() {
                         .clip(CircleShape)
                         .background(PicxyColors.PureWhite)
                         .clickable {
-                            permLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
+                            permLauncher.launch(corePerms())
                         }
                         .padding(horizontal = 26.dp, vertical = 12.dp)
                 ) {
@@ -210,18 +255,7 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
     LaunchedEffect(version) { refresh() }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { refresh() }
 
-    val conversations = remember(messages) {
-        val grouped = LinkedHashMap<String, MutableList<SmsMsg>>()
-        for (m in messages) {
-            val key = normalize(m.address)
-            if (key.isEmpty()) continue
-            grouped.getOrPut(key) { mutableListOf() }.add(m)
-        }
-        grouped.values.map { list ->
-            val latest = list.maxByOrNull { it.date }!!
-            Conversation(latest.address, latest.body, latest.date, list.size)
-        }.sortedByDescending { it.date }
-    }
+    val conversations = remember(messages) { MessengerLogic.groupConversations(messages) }
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -251,7 +285,7 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(conversations, key = { normalize(it.address) }) { conv ->
+                items(conversations, key = { MessengerLogic.normalizeAddress(it.address) }) { conv ->
                     val name = remember(conv.address) { contactName(context, conv.address) }
                     Row(
                         modifier = Modifier
@@ -309,7 +343,7 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
     LaunchedEffect(address) {
         stored = withContext(Dispatchers.IO) {
             if (hasPerm(context, Manifest.permission.READ_SMS)) {
-                loadMessages(context).filter { normalize(it.address) == normalize(address) }
+                loadMessages(context).filter { MessengerLogic.belongsToThread(it.address, address) }
             } else emptyList()
         }
     }
@@ -324,7 +358,12 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
         if (text.isEmpty()) return
         runCatching {
             val sms = SmsManager.getDefault()
-            sms.sendTextMessage(address, null, text, null, null)
+            val parts = sms.divideMessage(text)
+            if (parts.size > 1) {
+                sms.sendMultipartTextMessage(address, null, parts, null, null)
+            } else {
+                sms.sendTextMessage(address, null, text, null, null)
+            }
         }.onSuccess {
             pending = pending + SmsMsg(address, text, System.currentTimeMillis(), true)
             draft = ""

@@ -6,6 +6,8 @@ Part of the **PICXY Suite** (`Communication`) — a 100% native minimalist Andro
 - **Liquid Glass UI** powered by [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) + new PICXY color palette (`#080808` → `#F4F4F0`)
 - Bundled **Inter** typography + 100% official **Tabler Icons**
 - **Conversations list** grouped natively from `Telephony.Sms` with snippets & unread counts
+- **Incoming SMS notifications** that jump straight to the thread
+- **Multipart SMS** — long messages split and send automatically
 - **Thread view** with in/out bubbles, timestamps and live refresh
 - **Send SMS** through the native `SmsManager` — works with any SIM, no internet needed
 - New-thread composer with contact name lookup

@@ -90,30 +90,30 @@ jobs:
       - name: Prepare Release Artifacts
         run: |
           mkdir -p release-apks
-          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Messenger-v1.0.0-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Messenger-v1.0.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Messenger-v1.1.0-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Messenger-v1.1.0-debug.apk
           ls -lh release-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PICXY-Messenger-v1.0.0-APKs
+          name: PICXY-Messenger-v1.1.0-APKs
           path: release-apks/*.apk
 
-      - name: Publish GitHub Release v1.0.0
+      - name: Publish GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "PICXY Messenger v1.0.0 — PICXY Suite"
+          tag_name: v1.1.0
+          name: "PICXY Messenger v1.1.0 — PICXY Suite"
           body: |
-            ## PICXY Messenger v1.0.0 (PICXY Suite · Communication)
+            ## PICXY Messenger v1.1.0 (PICXY Suite · Communication)
             - **Conversations list** grouped from the native SMS provider
             - **Thread view** with sent/received bubbles + composer
             - **Send SMS** via SmsManager (dual-SIM aware defaults)
             - PICXY Liquid Glass UI, zero trackers
-            **Install:** Download `PICXY-Messenger-v1.0.0-release.apk` (signed & R8 minified).
+            **Install:** Download `PICXY-Messenger-v1.1.0-release.apk` (signed & R8 minified).
           files: |
-            release-apks/PICXY-Messenger-v1.0.0-release.apk
-            release-apks/PICXY-Messenger-v1.0.0-debug.apk
+            release-apks/PICXY-Messenger-v1.1.0-release.apk
+            release-apks/PICXY-Messenger-v1.1.0-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
