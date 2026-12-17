@@ -43,3 +43,7 @@ All permissions are requested at runtime with an explanation; nothing is uploade
 ## ✅ Testing
 - `./gradlew testDebugUnitTest` — address normalization, grouping, unread counts — pure JVM, no device needed.
 - CI on every push: debug + release assemble, `bundleRelease`, non-blocking osv-scanner dependency report, and SHA-256 checksums published with the GitHub release.
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE) — see [LICENSE](LICENSE) for the full text.
