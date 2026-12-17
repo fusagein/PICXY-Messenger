@@ -18,7 +18,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,29 +65,50 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class SmsMsg(val address: String, val body: String, val date: Long, val outgoing: Boolean)
-data class Conversation(val address: String, val snippet: String, val date: Long, val count: Int)
+data class SmsMsg(
+    val address: String,
+    val body: String,
+    val date: Long,
+    val outgoing: Boolean,
+    val id: Long = 0L,
+    val read: Boolean = true
+)
+data class Conversation(
+    val address: String,
+    val snippet: String,
+    val date: Long,
+    val count: Int,
+    val unread: Int = 0
+)
 
 private fun hasPerm(context: Context, p: String) =
     ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
 
 private fun loadMessages(context: Context): List<SmsMsg> {
     val out = mutableListOf<SmsMsg>()
+    val hidden = context.getSharedPreferences("messenger_state", Context.MODE_PRIVATE)
+        .getStringSet("hidden", emptySet()) ?: emptySet()
     fun read(uri: android.net.Uri, outgoing: Boolean) {
         context.contentResolver.query(
             uri,
-            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms._ID, Telephony.Sms.READ),
             null, null, "${Telephony.Sms.DATE} DESC"
         )?.use { c ->
             val a = c.getColumnIndex(Telephony.Sms.ADDRESS)
             val b = c.getColumnIndex(Telephony.Sms.BODY)
             val d = c.getColumnIndex(Telephony.Sms.DATE)
+            val i = c.getColumnIndex(Telephony.Sms._ID)
+            val r = c.getColumnIndex(Telephony.Sms.READ)
             while (c.moveToNext()) {
+                val msgId = if (i >= 0) c.getLong(i) else 0L
+                if (hidden.contains(msgId.toString())) continue
                 out += SmsMsg(
                     address = c.getString(a) ?: "?",
                     body = c.getString(b) ?: "",
                     date = c.getLong(d),
-                    outgoing = outgoing
+                    outgoing = outgoing,
+                    id = msgId,
+                    read = if (r >= 0) c.getInt(r) == 1 else true
                 )
             }
         }
@@ -176,7 +199,12 @@ fun MessengerApp(activity: MainActivity) {
                 Manifest.permission.POST_NOTIFICATIONS
             )
         } else {
-            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS)
+            arrayOf(
+                Manifest.permission.READ_SMS,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.READ_PHONE_STATE
+            )
         }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         granted = res[Manifest.permission.READ_SMS] == true &&
@@ -243,10 +271,13 @@ fun MessengerApp(activity: MainActivity) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
     val context = LocalContext.current
     var messages by remember { mutableStateOf<List<SmsMsg>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    val prefs = remember { context.getSharedPreferences("messenger_state", Context.MODE_PRIVATE) }
+    var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
 
     fun refresh() {
         messages = loadMessages(context)
@@ -255,7 +286,29 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
     LaunchedEffect(version) { refresh() }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { refresh() }
 
-    val conversations = remember(messages) { MessengerLogic.groupConversations(messages) }
+    val lastSeen = remember(prefs, version) { loadLastSeen(prefs) }
+    val conversations = remember(messages, lastSeen) { MessengerLogic.groupConversations(messages, lastSeen) }
+
+    fun doDelete(conv: Conversation) {
+        val ids = messages
+            .filter { MessengerLogic.belongsToThread(it.address, conv.address) }
+            .map { it.id }
+            .filter { it > 0 }
+        val hidden = (prefs.getStringSet("hidden", emptySet()) ?: emptySet()).toMutableSet()
+        for (id in ids) {
+            try {
+                context.contentResolver.delete(
+                    android.net.Uri.parse("content://sms"),
+                    "_id=?",
+                    arrayOf(id.toString())
+                )
+            } catch (_: Exception) {
+                hidden.add(id.toString())
+            }
+        }
+        prefs.edit().putStringSet("hidden", hidden).apply()
+        refresh()
+    }
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -290,7 +343,10 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpen(conv.address) }
+                            .combinedClickable(
+                                onClick = { onOpen(conv.address) },
+                                onLongClick = { confirmDelete = conv }
+                            )
                             .padding(horizontal = 24.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -318,6 +374,22 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
                                     SimpleDateFormat("HH:mm", Locale.US).format(Date(conv.date))
                                 }
                                 Text(time, style = MaterialTheme.typography.labelSmall, color = PicxyColors.TextMuted)
+                                if (conv.unread > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 6.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(PicxyColors.PureWhite),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            conv.unread.coerceAtMost(9).toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PicxyColors.PureBlack
+                                        )
+                                    }
+                                }
                             }
                             Text(
                                 conv.snippet,
@@ -325,6 +397,55 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
                                 color = PicxyColors.TextSecondary,
                                 maxLines = 1
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        confirmDelete?.let { conv ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color(0x99000000))
+                    .clickable { confirmDelete = null },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 32.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(PicxyColors.SurfaceDark)
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Delete conversation?", style = MaterialTheme.typography.titleMedium, color = PicxyColors.PureWhite)
+                    Text(
+                        "Removes every message in this thread from your inbox.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PicxyColors.TextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(PicxyColors.PureWhite)
+                                .clickable {
+                                    doDelete(conv)
+                                    confirmDelete = null
+                                }
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text("Delete", style = MaterialTheme.typography.labelMedium, color = PicxyColors.PureBlack)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(PicxyColors.SurfaceElevated)
+                                .clickable { confirmDelete = null }
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text("Cancel", style = MaterialTheme.typography.labelMedium, color = PicxyColors.TextSecondary)
                         }
                     }
                 }
@@ -340,11 +461,24 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
     var pending by remember { mutableStateOf<List<SmsMsg>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
 
+    val prefs = remember { context.getSharedPreferences("messenger_state", Context.MODE_PRIVATE) }
+    var simId by remember { mutableStateOf<Int?>(null) }
+    var sims by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+
     LaunchedEffect(address) {
         stored = withContext(Dispatchers.IO) {
             if (hasPerm(context, Manifest.permission.READ_SMS)) {
                 loadMessages(context).filter { MessengerLogic.belongsToThread(it.address, address) }
             } else emptyList()
+        }
+        markSeen(prefs, address)
+        if (hasPerm(context, Manifest.permission.READ_PHONE_STATE)) {
+            runCatching {
+                val sm = context.getSystemService(android.telephony.SubscriptionManager::class.java)
+                val list = sm.activeSubscriptionInfoList ?: emptyList()
+                sims = list.map { it.subscriptionId to (it.carrierName?.toString() ?: "SIM") }
+                if (list.size > 1 && simId == null) simId = list[0].subscriptionId
+            }
         }
     }
 
@@ -357,7 +491,11 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
         val text = draft.trim()
         if (text.isEmpty()) return
         runCatching {
-            val sms = SmsManager.getDefault()
+            val sms = if (simId != null) {
+                android.telephony.SmsManager.getSmsManagerForSubscriptionId(simId!!)
+            } else {
+                SmsManager.getDefault()
+            }
             val parts = sms.divideMessage(text)
             if (parts.size > 1) {
                 sms.sendMultipartTextMessage(address, null, parts, null, null)
@@ -389,6 +527,30 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
             Column {
                 Text(name ?: address, style = MaterialTheme.typography.titleMedium, color = PicxyColors.PureWhite, maxLines = 1)
                 Text("SMS", style = MaterialTheme.typography.labelSmall, color = PicxyColors.TextSecondary)
+            }
+        }
+
+        if (sims.size > 1) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                sims.forEach { (subId, label) ->
+                    val active = simId == subId
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceElevated)
+                            .clickable { simId = subId }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
+                        )
+                    }
+                }
             }
         }
 
@@ -526,3 +688,20 @@ private fun messengerFieldColors() = OutlinedTextFieldDefaults.colors(
 
 @Suppress("unused")
 private val keepUri = Uri.EMPTY
+
+
+private fun loadLastSeen(prefs: android.content.SharedPreferences): Map<String, Long> =
+    (prefs.getStringSet("lastSeen", emptySet()) ?: emptySet()).mapNotNull { e ->
+        val i = e.lastIndexOf('=')
+        if (i > 0) e.substring(0, i) to (e.substring(i + 1).toLongOrNull() ?: 0L) else null
+    }.toMap()
+
+private fun markSeen(prefs: android.content.SharedPreferences, address: String) {
+    val key = MessengerLogic.normalizeAddress(address)
+    val at = System.currentTimeMillis()
+    val set = (prefs.getStringSet("lastSeen", emptySet()) ?: emptySet())
+        .filter { !it.startsWith("$key=") }
+        .toMutableSet()
+    set.add("$key=$at")
+    prefs.edit().putStringSet("lastSeen", set).apply()
+}

@@ -46,6 +46,21 @@ class MessengerLogicTest {
     }
 
     @Test
+    fun groupConversations_unreadCountsIncomingAfterLastSeen() {
+        val messages = listOf(
+            msg("+98 912 111 2233", "old seen", date = 1_000),
+            msg("+98 912 111 2233", "new incoming", date = 5_000, outgoing = false),
+            msg("9121112233", "my reply", date = 4_000, outgoing = true)
+        )
+        val withSeen = MessengerLogic.groupConversations(messages, mapOf("9121112233" to 2_000L))
+        assertEquals(1, withSeen[0].unread)
+        val allSeen = MessengerLogic.groupConversations(messages, mapOf("9121112233" to 9_000L))
+        assertEquals(0, allSeen[0].unread)
+        val noneSeen = MessengerLogic.groupConversations(messages)
+        assertEquals(2, noneSeen[0].unread)
+    }
+
+    @Test
     fun conversations_areImmutableValueTypes() {
         val c = Conversation("123", "hi", 42L, 1)
         assertEquals("hi", c.snippet)

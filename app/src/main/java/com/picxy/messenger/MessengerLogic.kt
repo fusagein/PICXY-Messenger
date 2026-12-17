@@ -16,7 +16,7 @@ object MessengerLogic {
      * Group a flat message list into conversations (latest-first), each with the
      * newest snippet and a message count. Empty/blank addresses are dropped.
      */
-    fun groupConversations(messages: List<SmsMsg>): List<Conversation> {
+    fun groupConversations(messages: List<SmsMsg>, lastSeen: Map<String, Long> = emptyMap()): List<Conversation> {
         val grouped = LinkedHashMap<String, MutableList<SmsMsg>>()
         for (m in messages) {
             val key = normalizeAddress(m.address)
@@ -25,7 +25,10 @@ object MessengerLogic {
         }
         return grouped.values.map { list ->
             val latest = list.maxByOrNull { it.date }!!
-            Conversation(latest.address, latest.body, latest.date, list.size)
+            val key = normalizeAddress(latest.address)
+            val seen = lastSeen[key] ?: 0L
+            val unread = list.count { !it.outgoing && it.date > seen }
+            Conversation(latest.address, latest.body, latest.date, list.size, unread)
         }.sortedByDescending { it.date }
     }
 

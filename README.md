@@ -12,6 +12,7 @@ Part of the **PICXY Suite** (`Communication`) — a 100% native minimalist Andro
 - **Send SMS** through the native `SmsManager` — works with any SIM, no internet needed
 - New-thread composer with contact name lookup
 - Built, tested, linted, and signed 100% on GitHub Actions
+- **Unread badges, delete & dual-SIM** — local last-seen tracking, long-press delete, per-SIM sending
 
 ---
 
@@ -27,3 +28,18 @@ Part of the **PICXY Suite** (`Communication`) — a 100% native minimalist Andro
 | Secondary White | `#EDEDE8` |
 | Soft White | `#E3E3DC` |
 
+## 🏗 Architecture
+Compose conversation list/thread over the SMS content provider; grouping, normalization and unread computation live in `MessengerLogic` (unit-tested). One `SmsReceiver` for inbound messages.
+
+## 🔐 Permissions
+- `android.permission.READ_SMS`
+- `android.permission.SEND_SMS`
+- `android.permission.READ_CONTACTS`
+- `android.permission.READ_PHONE_STATE`
+- `android.permission.POST_NOTIFICATIONS`
+
+All permissions are requested at runtime with an explanation; nothing is uploaded — every operation is local to the device.
+
+## ✅ Testing
+- `./gradlew testDebugUnitTest` — address normalization, grouping, unread counts — pure JVM, no device needed.
+- CI on every push: debug + release assemble, `bundleRelease`, non-blocking osv-scanner dependency report, and SHA-256 checksums published with the GitHub release.
