@@ -71,25 +71,28 @@ private fun hasPerm(context: Context, p: String) =
 
 private fun loadMessages(context: Context): List<SmsMsg> {
     val out = mutableListOf<SmsMsg>()
-    context.contentResolver.query(
-        Telephony.Sms.CONTENT_URI,
-        arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
-        null, null, "${Telephony.Sms.DATE} DESC LIMIT 500"
-    )?.use { c ->
-        val a = c.getColumnIndex(Telephony.Sms.ADDRESS)
-        val b = c.getColumnIndex(Telephony.Sms.BODY)
-        val d = c.getColumnIndex(Telephony.Sms.DATE)
-        val t = c.getColumnIndex(Telephony.Sms.TYPE)
-        while (c.moveToNext()) {
-            out += SmsMsg(
-                address = c.getString(a) ?: "?",
-                body = c.getString(b) ?: "",
-                date = c.getLong(d),
-                outgoing = c.getInt(t) == Telephony.Sms.TYPE_SENT || c.getInt(t) == Telephony.Sms.TYPE_OUTBOX
-            )
+    fun read(uri: android.net.Uri, outgoing: Boolean) {
+        context.contentResolver.query(
+            uri,
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            null, null, "${Telephony.Sms.DATE} DESC"
+        )?.use { c ->
+            val a = c.getColumnIndex(Telephony.Sms.ADDRESS)
+            val b = c.getColumnIndex(Telephony.Sms.BODY)
+            val d = c.getColumnIndex(Telephony.Sms.DATE)
+            while (c.moveToNext()) {
+                out += SmsMsg(
+                    address = c.getString(a) ?: "?",
+                    body = c.getString(b) ?: "",
+                    date = c.getLong(d),
+                    outgoing = outgoing
+                )
+            }
         }
     }
-    return out
+    read(Telephony.Sms.Inbox.CONTENT_URI, outgoing = false)
+    read(Telephony.Sms.Sent.CONTENT_URI, outgoing = true)
+    return out.sortedByDescending { it.date }
 }
 
 private fun contactName(context: Context, address: String): String? {
