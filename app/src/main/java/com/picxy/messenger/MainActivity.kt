@@ -44,6 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.picxy.messenger.ui.glass.ProvideGlassBackdrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.picxy.messenger.ui.glass.GlassChip
+import com.picxy.messenger.ui.glass.GlassDialog
+import com.picxy.messenger.ui.glass.GlassIconButton
 import com.picxy.messenger.ui.theme.PicxyColors
 import com.picxy.messenger.ui.theme.PicxyMessengerTheme
 import kotlinx.coroutines.Dispatchers
@@ -155,7 +161,15 @@ class MainActivity : ComponentActivity() {
         val mainActivity = this
         setContent {
             PicxyMessengerTheme {
-                MessengerApp(activity = mainActivity)
+                val picxyBackdrop = rememberLayerBackdrop {
+                    drawRect(PicxyColors.PureBlack)
+                    drawContent()
+                }
+                ProvideGlassBackdrop(picxyBackdrop) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(picxyBackdrop)) {
+                        MessengerApp(activity = mainActivity)
+                    }
+                }
             }
         }
     }
@@ -404,51 +418,18 @@ private fun ConversationList(onOpen: (String) -> Unit, onNew: () -> Unit) {
         }
 
         confirmDelete?.let { conv ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(PicxyColors.PureBlack.copy(alpha = 0.6f))
-                    .clickable { confirmDelete = null },
-                contentAlignment = Alignment.Center
+            GlassDialog(
+                onDismissRequest = { confirmDelete = null },
+                title = "Delete conversation?",
+                confirmLabel = "Delete",
+                onConfirm = { doDelete(conv) },
+                dismissLabel = "Cancel"
             ) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 32.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(PicxyColors.SurfaceDark)
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("Delete conversation?", style = MaterialTheme.typography.titleMedium, color = PicxyColors.PureWhite)
-                    Text(
-                        "Removes every message in this thread from your inbox.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PicxyColors.TextSecondary
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(PicxyColors.PureWhite)
-                                .clickable {
-                                    doDelete(conv)
-                                    confirmDelete = null
-                                }
-                                .padding(horizontal = 16.dp, vertical = 9.dp)
-                        ) {
-                            Text("Delete", style = MaterialTheme.typography.labelMedium, color = PicxyColors.PureBlack)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(PicxyColors.SurfaceElevated)
-                                .clickable { confirmDelete = null }
-                                .padding(horizontal = 16.dp, vertical = 9.dp)
-                        ) {
-                            Text("Cancel", style = MaterialTheme.typography.labelMedium, color = PicxyColors.TextSecondary)
-                        }
-                    }
-                }
+                Text(
+                    "Removes every message in this thread from your inbox.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PicxyColors.TextSecondary
+                )
             }
         }
     }
@@ -537,19 +518,7 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
             ) {
                 sims.forEach { (subId, label) ->
                     val active = simId == subId
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceElevated)
-                            .clickable { simId = subId }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
-                        )
-                    }
+                    GlassChip(label = label, onClick = { simId = subId }, selected = active)
                 }
             }
         }
@@ -599,15 +568,12 @@ private fun ThreadView(address: String, onBack: () -> Unit, onSent: () -> Unit) 
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 colors = messengerFieldColors()
             )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(PicxyColors.PureWhite)
-                    .clickable { send() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("➤", color = PicxyColors.PureBlack, style = MaterialTheme.typography.titleMedium)
+            GlassIconButton(
+                onClick = { send() },
+                selected = true,
+                contentDescription = "Send"
+            ) { tint ->
+                Text("➤", color = tint, style = MaterialTheme.typography.titleMedium)
             }
         }
     }
