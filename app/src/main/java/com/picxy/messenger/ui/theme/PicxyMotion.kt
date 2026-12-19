@@ -26,6 +26,10 @@ object PicxyMotion {
         dampingRatio = Spring.DampingRatioMediumBouncy,
         stiffness = Spring.StiffnessMedium
     )
+    val toggleThumbSpring = spring<androidx.compose.ui.unit.Dp>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
     val fastTween = tween<Float>(fastMs)
     val sheetTween = tween<Float>(sheetMs)
 }

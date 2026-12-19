@@ -271,7 +271,7 @@ fun GlassToggle(
 ) {
     val thumb by animateDpAsState(
         targetValue = if (checked) 22.dp else 4.dp,
-        animationSpec = PicxyMotion.toggleSpring,
+        animationSpec = PicxyMotion.toggleThumbSpring,
         label = "toggleThumb"
     )
     val interaction = remember { MutableInteractionSource() }
